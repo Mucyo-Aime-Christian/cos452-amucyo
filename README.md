@@ -69,3 +69,8 @@ Explored delta time, keyboard controls, pointer dragging, and a spacebar pause t
 Link: https://mucyo-aime-christian.github.io/cos452-amucyo/week14/
 
 Enabled alpha blending, modified quad transparency and draw order, reused the previous cube implementation to create a spinning transparent 3D cube, and experimented with additive blending.
+
+### [Week 15 - Capstone]
+Link:  https://mucyo-aime-christian.github.io/cos452-amucyo/capstone/
+
+Reused most of weekly labs to make a solar-system (orbit simulation with animated transforms).
