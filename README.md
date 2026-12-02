@@ -64,3 +64,8 @@ Explored Blinn-Phong specular lighting, point lights, distance attenuation, and 
 Link: https://mucyo-aime-christian.github.io/cos452-amucyo/week13/
 
 Explored delta time, keyboard controls, pointer dragging, and a spacebar pause toggle for automatic rotation.
+
+### [Week 14 – Blending and Transparency]
+Link: https://mucyo-aime-christian.github.io/cos452-amucyo/week14/
+
+Enabled alpha blending, modified quad transparency and draw order, reused the previous cube implementation to create a spinning transparent 3D cube, and experimented with additive blending.
