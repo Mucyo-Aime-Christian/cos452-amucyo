@@ -55,18 +55,10 @@
       return program;
     }
 
-    // ---- Column-major mat4 helpers ----
-    function translation(tx, ty, tz) { 
-        return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, tx,ty,tz,1]); 
-    }
-    function rotationX(a) { 
-        const c=Math.cos(a),s=Math.sin(a); 
-        return new Float32Array([1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]); 
-    }
-    function rotationY(a) { 
-        const c=Math.cos(a),s=Math.sin(a); 
-        return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]); 
-    }
+    // Column-major mat4 helpers 
+    function translation(tx, ty, tz) { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, tx,ty,tz,1]); }
+    function rotationX(a) { const c=Math.cos(a),s=Math.sin(a); return new Float32Array([1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]); }
+    function rotationY(a) { const c=Math.cos(a),s=Math.sin(a); return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]); }
 
     function perspective(fovy, aspect, near, far) {
       const f = 1/Math.tan(fovy/2), nf = 1/(near-far);
@@ -79,7 +71,17 @@
       return out;
     }
 
-    // ---- Procedural sphere geometry ----
+    // Scale objects along the three axes.
+    function scaling(sx, sy, sz) {
+      return new Float32Array([
+        sx,0,0,0,
+        0,sy,0,0,
+        0,0,sz,0,
+        0,0,0,1
+      ]);
+    }
+
+    // Procedural sphere geometry 
     function makeSphere(radius, latBands, longBands, color) {
       const vertices = [];
       const out = [];
@@ -116,7 +118,6 @@
           const c = b + 1;
           const d = a + 1;
 
-          // Two triangles form each section of the sphere.
           for (const i of [a, d, b, d, c, b]) {
             out.push(...vertices[i]);
           }
@@ -126,55 +127,258 @@
       return new Float32Array(out);
     }
 
+    // Generate flat ring geometry for Saturn.
+    function makeRing(innerRadius, outerRadius, segments, color) {
+      const out = [];
+
+      for (let i = 0; i < segments; i++) {
+        const a = i * 2 * Math.PI / segments;
+        const b = (i + 1) * 2 * Math.PI / segments;
+
+        const p1 = [
+          innerRadius * Math.cos(a), 0,
+          innerRadius * Math.sin(a)
+        ];
+
+        const p2 = [
+          outerRadius * Math.cos(a), 0,
+          outerRadius * Math.sin(a)
+        ];
+
+        const p3 = [
+          outerRadius * Math.cos(b), 0,
+          outerRadius * Math.sin(b)
+        ];
+
+        const p4 = [
+          innerRadius * Math.cos(b), 0,
+          innerRadius * Math.sin(b)
+        ];
+
+        // Two triangles form each section of the ring.
+        for (const p of [p1, p2, p3, p1, p3, p4]) {
+          out.push(...p, ...color);
+        }
+      }
+
+      return new Float32Array(out);
+    }
+
     const program = createProgram(gl, vertexSource, fragmentSource);
 
-    // Generate the sun using a sphere and orange-yellow color.
-    const data = makeSphere(0.8, 40, 40, [1.0, 0.65, 0.10]);
-
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-
-    const F = Float32Array.BYTES_PER_ELEMENT, stride = 6 * F;
-
     const aPosition = gl.getAttribLocation(program, "a_position");
-    gl.enableVertexAttribArray(aPosition);
-    gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, stride, 0);
-
     const aColor = gl.getAttribLocation(program, "a_color");
-    gl.enableVertexAttribArray(aColor);
-    gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, stride, 3 * F);
-
     const uMVP = gl.getUniformLocation(program, "u_mvp");
+
+    // Reusable mesh setup using the original buffer code.
+    function createMesh(data) {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+
+      const F = Float32Array.BYTES_PER_ELEMENT;
+      const stride = 6 * F;
+
+      gl.enableVertexAttribArray(aPosition);
+      gl.vertexAttribPointer(
+        aPosition, 3, gl.FLOAT, false, stride, 0
+      );
+
+      gl.enableVertexAttribArray(aColor);
+      gl.vertexAttribPointer(
+        aColor, 3, gl.FLOAT, false, stride, 3 * F
+      );
+
+      gl.bindVertexArray(null);
+
+      return {
+        vao: vao,
+        count: data.length / 6
+      };
+    }
+
+    // Reusable function for drawing individual objects.
+    function drawMesh(mesh, P, V, M) {
+      const mvp = multiply(multiply(P, V), M);
+
+      gl.uniformMatrix4fv(uMVP, false, mvp);
+      gl.bindVertexArray(mesh.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    }
+
+    // Create the sun using a unit sphere.
+    const sun = createMesh(
+      makeSphere(1, 40, 40, [1.0, 0.65, 0.10])
+    );
+
+    // Define planet sizes, distances, positions and colors.
+    const planets = [
+      {
+        name: "Mercury",
+        radius: 0.25,
+        distance: 2.2,
+        angle: 0.3,
+        color: [0.65, 0.62, 0.58]
+      },
+      {
+        name: "Venus",
+        radius: 0.42,
+        distance: 3.2,
+        angle: 1.0,
+        color: [0.95, 0.75, 0.35]
+      },
+      {
+        name: "Earth",
+        radius: 0.45,
+        distance: 4.5,
+        angle: 0.0,
+        color: [0.15, 0.45, 0.95]
+      },
+      {
+        name: "Mars",
+        radius: 0.32,
+        distance: 5.8,
+        angle: 2.4,
+        color: [0.85, 0.25, 0.12]
+      },
+      {
+        name: "Jupiter",
+        radius: 0.95,
+        distance: 7.5,
+        angle: 3.2,
+        color: [0.85, 0.62, 0.42]
+      },
+      {
+        name: "Saturn",
+        radius: 0.78,
+        distance: 10.0,
+        angle: 0.6,
+        color: [0.92, 0.82, 0.52]
+      },
+      {
+        name: "Uranus",
+        radius: 0.55,
+        distance: 12.5,
+        angle: 2.0,
+        color: [0.45, 0.85, 0.88]
+      },
+      {
+        name: "Neptune",
+        radius: 0.53,
+        distance: 15.0,
+        angle: 3.8,
+        color: [0.18, 0.35, 0.90]
+      }
+    ];
+
+    // Generate a mesh for each planet using the same function.
+    for (const planet of planets) {
+      planet.mesh = createMesh(
+        makeSphere(1, 40, 40, planet.color)
+      );
+    }
+
+    // Create Earth's moon.
+    const moon = createMesh(
+      makeSphere(1, 30, 30, [0.70, 0.70, 0.70])
+    );
+
+    // Create Saturn's rings.
+    const saturnRing = createMesh(
+      makeRing(1.05, 1.65, 100, [0.78, 0.68, 0.48])
+    );
 
     gl.enable(gl.DEPTH_TEST);
 
     function frame(t) {
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.round(canvas.clientWidth * dpr);
-      const h = Math.round(canvas.clientHeight * dpr);
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      // Rotate the sun slowly around its Y-axis.
-      const a = t * 0.0002;
+      const aspect = canvas.width / Math.max(canvas.height, 1);
 
-      const aspect = canvas.width / canvas.height;
+      const P = perspective(
+        65 * Math.PI / 180, aspect, 0.1, 100
+      );
 
-      const P = perspective(65 * Math.PI / 180, aspect, 0.1, 100);
-      const V = translation(0, 0, -3);
-      const M = rotationY(a);
-      const mvp = multiply(multiply(P, V), M);
+      // Move the camera back and tilt the view
+      // so the entire solar system can be seen.
+      const cameraDistance = 34 * Math.max(1, 1 / Math.max(aspect, 0.01));
+
+      const V = multiply(
+        translation(0, 0, -cameraDistance),
+        rotationX(0.65)
+      );
 
       gl.useProgram(program);
-      gl.uniformMatrix4fv(uMVP, false, mvp);
 
-      // Dark background representing outer space.
       gl.clearColor(0.01, 0.01, 0.03, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      // Calculate the vertex count instead of using the cube's 36 vertices.
-      gl.drawArrays(gl.TRIANGLES, 0, data.length / 6);
+      // Draw the rotating sun at the center.
+      const sunModel = multiply(
+        rotationY(t * 0.0002),
+        scaling(1.5, 1.5, 1.5)
+      );
+
+      drawMesh(sun, P, V, sunModel);
+
+      //  Draw all eight planets.
+      for (const planet of planets) {
+
+        // Position each planet at its assigned distance and angle.
+        const orbit = multiply(
+          rotationY(planet.angle),
+          translation(planet.distance, 0, 0)
+        );
+
+        // Scale each planet to its assigned radius.
+        const M = multiply(
+          orbit,
+          scaling(
+            planet.radius,
+            planet.radius,
+            planet.radius
+          )
+        );
+
+        drawMesh(planet.mesh, P, V, M);
+
+        // Draw the moon relative to Earth's position.
+        if (planet.name === "Earth") {
+          const moonModel = multiply(
+            multiply(
+              orbit,
+              translation(0.85, 0, 0)
+            ),
+            scaling(0.13, 0.13, 0.13)
+          );
+
+          drawMesh(moon, P, V, moonModel);
+        }
+
+        // Draw Saturn's rings relative to Saturn's position.
+        if (planet.name === "Saturn") {
+          const ringModel = multiply(
+            orbit,
+            rotationX(0.35)
+          );
+
+          drawMesh(saturnRing, P, V, ringModel);
+        }
+      }
+
+      gl.bindVertexArray(null);
 
       requestAnimationFrame(frame);
     }
