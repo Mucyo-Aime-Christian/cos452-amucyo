@@ -293,6 +293,66 @@
 
     gl.enable(gl.DEPTH_TEST);
 
+    // Camera settings.
+    let cameraX = 0.65;
+    let cameraY = 0.0;
+    let cameraDistance = 34;
+
+    // Mouse interaction settings.
+    let dragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+
+    // Start dragging.
+    canvas.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+
+    canvas.setPointerCapture(e.pointerId);
+    });
+
+    // Rotate the camera while dragging.
+    canvas.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+
+    const dx = e.clientX - lastMouseX;
+    const dy = e.clientY - lastMouseY;
+
+    cameraY += dx * 0.005;
+    cameraX += dy * 0.005;
+
+    // Limit vertical camera rotation.
+    cameraX = Math.max(
+        -Math.PI / 2,
+        Math.min(Math.PI / 2, cameraX)
+    );
+
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    });
+
+    // Stop dragging.
+    canvas.addEventListener("pointerup", () => {
+    dragging = false;
+    });
+
+    canvas.addEventListener("pointercancel", () => {
+    dragging = false;
+    });
+
+    // Zoom using the mouse wheel.
+    canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+
+    cameraDistance *= Math.exp(e.deltaY * 0.001);
+
+    // Limit the zoom distance.
+    cameraDistance = Math.max(
+        4, Math.min(80, cameraDistance)
+    );
+    }, { passive: false });
+
     function frame(t) {
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
@@ -311,13 +371,18 @@
         65 * Math.PI / 180, aspect, 0.1, 100
       );
 
-      // Move the camera back and tilt the view
-      // so the entire solar system can be seen.
-      const cameraDistance = 34 * Math.max(1, 1 / Math.max(aspect, 0.01));
 
+      // Adjust the viewing distance for narrow screens.
+      const distance = cameraDistance *
+      Math.max(1, 1 / Math.max(aspect, 0.01));
+
+      // Construct the interactive view matrix.
       const V = multiply(
-        translation(0, 0, -cameraDistance),
-        rotationX(0.65)
+      translation(0, 0, -distance),
+      multiply(
+          rotationX(cameraX),
+          rotationY(cameraY)
+      )
       );
 
       gl.useProgram(program);
