@@ -298,6 +298,10 @@
     let cameraY = 0.0;
     let cameraDistance = 34;
 
+    // Camera panning settings.
+    let cameraPanX = 0;
+    let cameraPanY = 0;
+
     // Mouse interaction settings.
     let dragging = false;
     let lastMouseX = 0;
@@ -353,6 +357,64 @@
     );
     }, { passive: false });
 
+    // Control the camera using the keyboard.
+    window.addEventListener("keydown", (e) => {
+    const key = e.key.toLowerCase();
+
+    switch (key) {
+        case "arrowleft":
+        cameraY -= 0.05;
+        break;
+
+        case "arrowright":
+        cameraY += 0.05;
+        break;
+
+        case "arrowup":
+        cameraX -= 0.05;
+        break;
+
+        case "arrowdown":
+        cameraX += 0.05;
+        break;
+
+        case "w":
+        cameraPanY -= 0.3;
+        break;
+
+        case "s":
+        cameraPanY += 0.3;
+        break;
+
+        case "a":
+        cameraPanX += 0.3;
+        break;
+
+        case "d":
+        cameraPanX -= 0.3;
+        break;
+
+        case "r":
+        // Restore the original camera settings.
+        cameraX = 0.65;
+        cameraY = 0;
+        cameraDistance = 34;
+        cameraPanX = 0;
+        cameraPanY = 0;
+        break;
+
+        default:
+        return;
+    }
+
+    cameraX = Math.max(
+        -Math.PI / 2,
+        Math.min(Math.PI / 2, cameraX)
+    );
+
+    e.preventDefault();
+    });
+
     function frame(t) {
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
@@ -378,7 +440,7 @@
 
       // Construct the interactive view matrix.
       const V = multiply(
-      translation(0, 0, -distance),
+      translation(cameraPanX, cameraPanY, -distance),
       multiply(
           rotationX(cameraX),
           rotationY(cameraY)
