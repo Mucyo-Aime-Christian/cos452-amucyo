@@ -64,21 +64,283 @@
     }
 
     const vertexSource = `#version 300 es
-      in vec3 a_position;
-      in vec3 a_color;
-      uniform mat4 u_mvp;
-      out vec3 v_color;
-      void main() {
+    in vec3 a_position;
+    in vec3 a_color;
+    in vec3 a_normal;
+
+    uniform mat4 u_mvp;
+    uniform mat4 u_model;
+
+    out vec3 v_color;
+    out vec3 v_normal;
+    out vec3 v_worldPosition;
+    out vec3 v_localPosition;
+
+    void main() {
         gl_Position = u_mvp * vec4(a_position, 1.0);
+        gl_PointSize = 1.5;
+
         v_color = a_color;
-      }`;
+
+        // Calculate the position in world coordinates.
+        v_worldPosition = (u_model *
+        vec4(a_position, 1.0)).xyz;
+
+        // Transform the surface normal.
+        v_normal = normalize(
+        transpose(inverse(mat3(u_model))) * a_normal
+        );
+
+        v_localPosition = a_position;
+    }`;
 
     const fragmentSource = `#version 300 es
-      precision mediump float;
-      in vec3 v_color;
-      out vec4 outColor;
-      void main() { outColor = vec4(v_color, 1.0); }`;
+    precision mediump float;
 
+    in vec3 v_color;
+    in vec3 v_normal;
+    in vec3 v_worldPosition;
+    in vec3 v_localPosition;
+
+    uniform vec3 u_lightPosition;
+    uniform vec3 u_cameraPosition;
+    uniform int u_body;
+    uniform float u_alpha;
+
+    out vec4 outColor;
+
+    // Generate a pseudo-random value.
+    float hash(vec3 p) {
+    return fract(
+        sin(dot(p, vec3(127.1, 311.7, 74.7)))
+        * 43758.5453
+    );
+    }
+
+    // Generate smooth three-dimensional noise.
+    float noise(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+
+    f = f * f * (3.0 - 2.0 * f);
+
+    return mix(
+        mix(
+        mix(hash(i), hash(i + vec3(1,0,0)), f.x),
+        mix(hash(i + vec3(0,1,0)),
+            hash(i + vec3(1,1,0)), f.x),
+        f.y
+        ),
+        mix(
+        mix(hash(i + vec3(0,0,1)),
+            hash(i + vec3(1,0,1)), f.x),
+        mix(hash(i + vec3(0,1,1)),
+            hash(i + vec3(1,1,1)), f.x),
+        f.y
+        ),
+        f.z
+    );
+    }
+
+    // Combine noise at different frequencies.
+    float surfaceNoise(vec3 p) {
+    return 0.57 * noise(p)
+        + 0.28 * noise(p * 2.0)
+        + 0.15 * noise(p * 4.0);
+    }
+
+    // Generate the surface color of each celestial body.
+    vec3 planetSurface(vec3 p, vec3 baseColor) {
+
+    float n = surfaceNoise(p * 6.0);
+
+    // Sun.
+    if (u_body == 0) {
+        return mix(
+        vec3(0.95, 0.25, 0.02),
+        vec3(1.0, 0.95, 0.35),
+        n
+        );
+    }
+
+    // Mercury.
+    if (u_body == 1) {
+        return baseColor * (0.5 + n);
+    }
+
+    // Venus.
+    if (u_body == 2) {
+        float clouds = sin(p.y * 20.0 + n * 8.0);
+
+        return mix(
+        vec3(0.65, 0.38, 0.12),
+        vec3(1.0, 0.85, 0.55),
+        clouds * 0.5 + 0.5
+        );
+    }
+
+    // Earth.
+    if (u_body == 3) {
+        float terrain = surfaceNoise(p * 3.5);
+
+        vec3 ocean = vec3(0.02, 0.20, 0.65);
+        vec3 land = vec3(0.12, 0.48, 0.15);
+        vec3 mountain = vec3(0.48, 0.35, 0.18);
+
+        vec3 color = mix(
+        ocean,
+        land,
+        smoothstep(0.48, 0.52, terrain)
+        );
+
+        color = mix(
+        color,
+        mountain,
+        smoothstep(0.65, 0.80, terrain)
+        );
+
+        // Polar ice.
+        color = mix(
+        color,
+        vec3(0.95),
+        smoothstep(0.82, 0.98, abs(p.y))
+        );
+
+        // Atmospheric clouds.
+        float clouds = surfaceNoise(p * 12.0);
+
+        color = mix(
+        color,
+        vec3(1.0),
+        smoothstep(0.68, 0.85, clouds) * 0.7
+        );
+
+        return color;
+    }
+
+    // Mars.
+    if (u_body == 4) {
+        return mix(
+        vec3(0.35, 0.08, 0.03),
+        vec3(0.95, 0.42, 0.15),
+        n
+        );
+    }
+
+    // Jupiter.
+    if (u_body == 5) {
+        float bands = sin(p.y * 35.0 + n * 4.0);
+
+        return mix(
+        vec3(0.48, 0.25, 0.12),
+        vec3(0.95, 0.85, 0.68),
+        bands * 0.5 + 0.5
+        );
+    }
+
+    // Saturn.
+    if (u_body == 6) {
+        float bands = sin(p.y * 45.0 + n * 2.0);
+
+        return mix(
+        vec3(0.65, 0.48, 0.25),
+        vec3(0.98, 0.88, 0.62),
+        bands * 0.5 + 0.5
+        );
+    }
+
+    // Uranus.
+    if (u_body == 7) {
+        return mix(
+        vec3(0.25, 0.65, 0.72),
+        vec3(0.65, 0.90, 0.92),
+        n
+        );
+    }
+
+    // Neptune.
+    if (u_body == 8) {
+        float bands = sin(p.y * 25.0 + n * 5.0);
+
+        return mix(
+        vec3(0.05, 0.15, 0.50),
+        vec3(0.20, 0.45, 0.95),
+        bands * 0.5 + 0.5
+        );
+    }
+
+    // Moon.
+    if (u_body == 9) {
+        return vec3(0.30 + n * 0.50);
+    }
+
+    // Saturn's rings.
+    if (u_body == 10) {
+        float radius = length(p.xz);
+        float bands = sin(radius * 100.0);
+
+        return baseColor * (0.75 + 0.25 * bands);
+    }
+
+    return baseColor;
+    }
+    void main() {
+    // Stars do not receive planetary lighting.
+    if (u_body == 11) {
+    outColor = vec4(v_color, 1.0);
+    return;
+    }
+
+    // Generate the object's procedural surface color.
+    vec3 p = v_localPosition;
+
+    if (u_body != 10) {
+        p = normalize(p);
+    }
+
+    vec3 surfaceColor = planetSurface(p, v_color);
+
+    // The sun is self-illuminated.
+    if (u_body == 0) {
+        outColor = vec4(surfaceColor, 1.0);
+        return;
+    }
+
+    vec3 N = normalize(v_normal);
+
+    // Illuminate both sides of Saturn's rings.
+    if (u_body == 10 && !gl_FrontFacing) {
+        N = -N;
+    }
+
+    vec3 L = normalize(
+        u_lightPosition - v_worldPosition
+    );
+
+    vec3 V = normalize(
+        u_cameraPosition - v_worldPosition
+    );
+
+    vec3 ambient = 0.15 * surfaceColor;
+
+    float diff = max(dot(N, L), 0.0);
+    vec3 diffuse = diff * surfaceColor;
+
+    vec3 R = reflect(-L, N);
+
+    float spec = 0.0;
+
+    if (diff > 0.0) {
+        spec = pow(max(dot(V, R), 0.0), 32.0);
+    }
+
+    vec3 specular = vec3(0.15) * spec;
+
+    outColor = vec4(
+        ambient + diffuse + specular,
+        u_alpha
+    );
+    }`;
     function createShader(gl, type, source) {
       const shader = gl.createShader(type);
       gl.shaderSource(shader, source);
@@ -150,7 +412,12 @@
             x, y, z,
             color[0] * shade,
             color[1] * shade,
-            color[2] * shade
+            color[2] * shade,
+
+            // Surface normal.
+            x / radius,
+            y / radius,
+            z / radius
           ]);
         }
       }
@@ -202,11 +469,41 @@
 
         // Two triangles form each section of the ring.
         for (const p of [p1, p2, p3, p1, p3, p4]) {
-          out.push(...p, ...color);
+          out.push(...p, ...color, 0, 1, 0);
         }
       }
 
       return new Float32Array(out);
+    }
+
+    // Generate stars around the solar system.
+    function makeStars(count, radius) {
+    const out = [];
+
+    for (let i = 0; i < count; i++) {
+
+        const theta = Math.random() * 2 * Math.PI;
+        const y = Math.random() * 2 - 1;
+
+        const r = Math.sqrt(1 - y * y);
+
+        const x = radius * r * Math.cos(theta);
+        const z = radius * r * Math.sin(theta);
+
+        const brightness = 0.3 + Math.random() * 0.7;
+
+        out.push(
+        x, y * radius, z,
+
+        brightness,
+        brightness,
+        brightness,
+
+        0, 1, 0
+        );
+    }
+
+    return new Float32Array(out);
     }
 
     const program = createProgram(gl, vertexSource, fragmentSource);
@@ -215,43 +512,66 @@
     const aColor = gl.getAttribLocation(program, "a_color");
     const uMVP = gl.getUniformLocation(program, "u_mvp");
 
+    // Additional shader attribute and uniform locations.
+    const aNormal = gl.getAttribLocation(program, "a_normal");
+    const uModel = gl.getUniformLocation(program, "u_model");
+    const uLightPosition = gl.getUniformLocation(program, "u_lightPosition");
+    const uCameraPosition = gl.getUniformLocation(program, "u_cameraPosition");
+    const uBody = gl.getUniformLocation(program, "u_body");
+    const uAlpha = gl.getUniformLocation(program, "u_alpha");
+
     // Reusable mesh setup using the original buffer code.
     function createMesh(data) {
-      const vao = gl.createVertexArray();
-      gl.bindVertexArray(vao);
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
 
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
 
-      const F = Float32Array.BYTES_PER_ELEMENT;
-      const stride = 6 * F;
+    const F = Float32Array.BYTES_PER_ELEMENT;
+    const stride = 9 * F;
 
-      gl.enableVertexAttribArray(aPosition);
-      gl.vertexAttribPointer(
+    gl.enableVertexAttribArray(aPosition);
+    gl.vertexAttribPointer(
         aPosition, 3, gl.FLOAT, false, stride, 0
-      );
+    );
 
-      gl.enableVertexAttribArray(aColor);
-      gl.vertexAttribPointer(
+    gl.enableVertexAttribArray(aColor);
+    gl.vertexAttribPointer(
         aColor, 3, gl.FLOAT, false, stride, 3 * F
-      );
+    );
 
-      gl.bindVertexArray(null);
+    gl.enableVertexAttribArray(aNormal);
+    gl.vertexAttribPointer(
+        aNormal, 3, gl.FLOAT, false, stride, 6 * F
+    );
 
-      return {
+    gl.bindVertexArray(null);
+
+    return {
         vao: vao,
-        count: data.length / 6
-      };
+        count: data.length / 9
+    };
     }
 
     // Reusable function for drawing individual objects.
-    function drawMesh(mesh, P, V, M) {
-      const mvp = multiply(multiply(P, V), M);
+    function drawMesh(
+    mesh, P, V, M,
+    body = 1,
+    alpha = 1.0,
+    mode = gl.TRIANGLES
+    ) {
+    const mvp = multiply(multiply(P, V), M);
 
-      gl.uniformMatrix4fv(uMVP, false, mvp);
-      gl.bindVertexArray(mesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    gl.uniformMatrix4fv(uMVP, false, mvp);
+    gl.uniformMatrix4fv(uModel, false, M);
+
+    gl.uniform1i(uBody, body);
+    gl.uniform1f(uAlpha, alpha);
+
+    gl.bindVertexArray(mesh.vao);
+    gl.drawArrays(mode, 0, mesh.count);
     }
 
     // Create the sun using a unit sphere.
@@ -318,7 +638,10 @@
         color: [0.18, 0.35, 0.90]
       }
     ];
-
+    // Assign a unique shader ID to each planet.
+    for (let i = 0; i < planets.length; i++) {
+    planets[i].id = i + 1;
+    }
     // Generate a mesh for each planet using the same function.
     for (const planet of planets) {
       planet.mesh = createMesh(
@@ -336,7 +659,17 @@
       makeRing(1.05, 1.65, 100, [0.78, 0.68, 0.48])
     );
 
+    const stars = createMesh(makeStars(2000, 100));
+
     gl.enable(gl.DEPTH_TEST);
+
+    // Enable alpha blending.
+    gl.enable(gl.BLEND);
+
+    gl.blendFunc(
+    gl.SRC_ALPHA,
+    gl.ONE_MINUS_SRC_ALPHA
+    );
 
     // Camera settings.
     let cameraX = 0.65;
@@ -494,8 +827,48 @@
 
       gl.useProgram(program);
 
+      // The sun is located at the center.
+      gl.uniform3f(uLightPosition, 0, 0, 0);
+
+      // Calculate the camera's world-space position.
+      const cameraWorldX =
+      -V[0] * V[12] - V[1] * V[13] - V[2] * V[14];
+
+      const cameraWorldY =
+      -V[4] * V[12] - V[5] * V[13] - V[6] * V[14];
+
+      const cameraWorldZ =
+      -V[8] * V[12] - V[9] * V[13] - V[10] * V[14];
+
+      gl.uniform3f(
+      uCameraPosition,
+      cameraWorldX,
+      cameraWorldY,
+      cameraWorldZ
+      );
+
       gl.clearColor(0.01, 0.01, 0.03, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      // Render the background stars.
+      const starView = multiply(
+      rotationX(cameraX),
+      rotationY(cameraY)
+      );
+
+      gl.depthMask(false);
+
+      drawMesh(
+      stars,
+      P,
+      starView,
+      translation(0, 0, 0),
+      11,
+      1.0,
+      gl.POINTS
+      );
+
+      gl.depthMask(true);
 
       // Draw the rotating sun at the center.
       const sunModel = multiply(
@@ -503,7 +876,9 @@
         scaling(1.5, 1.5, 1.5)
       );
 
-      drawMesh(sun, P, V, sunModel);
+      drawMesh(sun, P, V, sunModel, 0);
+
+      let ringModel = null;
 
       //  Draw all eight planets.
       for (const planet of planets) {
@@ -524,7 +899,7 @@
           )
         );
 
-        drawMesh(planet.mesh, P, V, M);
+        drawMesh(planet.mesh, P, V, M, planet.id);
 
         // Draw the moon relative to Earth's position.
         if (planet.name === "Earth") {
@@ -536,20 +911,29 @@
             scaling(0.13, 0.13, 0.13)
           );
 
-          drawMesh(moon, P, V, moonModel);
+          drawMesh(moon, P, V, moonModel, 9);
         }
 
         // Draw Saturn's rings relative to Saturn's position.
         if (planet.name === "Saturn") {
-          const ringModel = multiply(
+          ringModel = multiply(
             orbit,
             rotationX(0.35)
           );
-
-          drawMesh(saturnRing, P, V, ringModel);
         }
       }
 
+      // Draw transparent rings after all opaque objects.
+      if (ringModel !== null) {
+
+      gl.depthMask(false);
+
+      drawMesh(
+          saturnRing, P, V, ringModel, 10, 0.65
+      );
+
+      gl.depthMask(true);
+      }
       gl.bindVertexArray(null);
 
       requestAnimationFrame(frame);
