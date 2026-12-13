@@ -1,30 +1,30 @@
-
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <title>Capstone -- Interactive 3D Solar System</title>
+  <head>
+    <meta charset="utf-8" />
+    <title>Capstone -- Interactive 3D Solar System</title>
     <style>
-    html, body {
+      html,
+      body {
         height: 100%;
         margin: 0;
         overflow: hidden;
         background: #030308;
-    }
+      }
 
-    canvas {
+      canvas {
         width: 100%;
         height: 100%;
         display: block;
         cursor: grab;
         touch-action: none;
-    }
+      }
 
-    canvas:active {
+      canvas:active {
         cursor: grabbing;
-    }
+      }
 
-    #controls {
+      #controls {
         position: absolute;
         top: 15px;
         left: 15px;
@@ -36,34 +36,97 @@
         font-family: Arial, sans-serif;
         font-size: 13px;
         line-height: 1.6;
-        pointer-events: none;
-    }
+        pointer-events: auto;
+      }
 
-    #controls h2 {
+      #controls h2 {
         margin: 0 0 8px;
         font-size: 18px;
-    }
+      }
+      #controls button {
+        background: #263449;
+        color: white;
+        border: 1px solid #53657d;
+        border-radius: 5px;
+        padding: 7px 10px;
+        margin: 3px 0;
+        cursor: pointer;
+      }
+
+      #controls button:hover {
+        background: #40536e;
+      }
+
+      #controls hr {
+        border: 0;
+        border-top: 1px solid #555;
+        margin: 12px 0;
+      }
+
+      .control-row {
+        margin: 12px 0;
+      }
+
+      #speedSlider {
+        display: block;
+        width: 100%;
+        accent-color: #e5a63c;
+      }
+
+      #orbitToggle {
+        accent-color: #e5a63c;
+      }
     </style>
-</head>
-<body>
-  <canvas id="gl-canvas"></canvas>
-  <div id="controls">
-    <h2>Interactive Solar System</h2>
+  </head>
+  <body>
+    <canvas id="gl-canvas"></canvas>
+    <div id="controls">
+      <h2>Interactive Solar System</h2>
 
-    Mouse Drag: Rotate<br>
-    Mouse Scroll: Zoom<br>
-    Arrow Keys: Rotate<br>
-    W, A, S, D: Move<br>
-    R: Reset Camera
-  </div>
-  <script>
-    const canvas = document.getElementById("gl-canvas");
-    const gl = canvas.getContext("webgl2");
-    if (!gl) {
-      throw new Error("WebGL2 is not available on this device/browser.");
-    }
+      <div>
+        Mouse Drag: Rotate<br />
+        Mouse Scroll: Zoom<br />
+        Arrow Keys: Rotate<br />
+        W, A, S, D: Move<br />
+        R: Reset Camera<br />
+        Space: Pause / Resume<br />
+        O: Toggle Orbits
+      </div>
 
-    const vertexSource = `#version 300 es
+      <hr />
+
+      <button id="pauseButton">Pause</button>
+      <button id="resetButton">Reset Camera</button>
+
+      <div class="control-row">
+        <label for="speedSlider">
+          Simulation Speed:
+          <span id="speedValue">1.0x</span>
+        </label>
+
+        <input
+          type="range"
+          id="speedSlider"
+          min="0.1"
+          max="5"
+          step="0.1"
+          value="1"
+        />
+      </div>
+
+      <label>
+        <input type="checkbox" id="orbitToggle" checked />
+        Show Orbital Paths
+      </label>
+    </div>
+    <script>
+      const canvas = document.getElementById("gl-canvas");
+      const gl = canvas.getContext("webgl2");
+      if (!gl) {
+        throw new Error("WebGL2 is not available on this device/browser.");
+      }
+
+      const vertexSource = `#version 300 es
     in vec3 a_position;
     in vec3 a_color;
     in vec3 a_normal;
@@ -94,7 +157,7 @@
         v_localPosition = a_position;
     }`;
 
-    const fragmentSource = `#version 300 es
+      const fragmentSource = `#version 300 es
     precision mediump float;
 
     in vec3 v_color;
@@ -280,666 +343,913 @@
         float bands = sin(radius * 100.0);
 
         return baseColor * (0.75 + 0.25 * bands);
-    }
+        }
 
-    return baseColor;
+        return baseColor;
     }
     void main() {
-    // Stars do not receive planetary lighting.
-    if (u_body == 11) {
-    outColor = vec4(v_color, 1.0);
-    return;
-    }
-
-    // Generate the object's procedural surface color.
-    vec3 p = v_localPosition;
-
-    if (u_body != 10) {
-        p = normalize(p);
-    }
-
-    vec3 surfaceColor = planetSurface(p, v_color);
-
-    // The sun is self-illuminated.
-    if (u_body == 0) {
-        outColor = vec4(surfaceColor, 1.0);
-        return;
-    }
-
-    vec3 N = normalize(v_normal);
-
-    // Illuminate both sides of Saturn's rings.
-    if (u_body == 10 && !gl_FrontFacing) {
-        N = -N;
-    }
-
-    vec3 L = normalize(
-        u_lightPosition - v_worldPosition
-    );
-
-    vec3 V = normalize(
-        u_cameraPosition - v_worldPosition
-    );
-
-    vec3 ambient = 0.15 * surfaceColor;
-
-    float diff = max(dot(N, L), 0.0);
-    vec3 diffuse = diff * surfaceColor;
-
-    vec3 R = reflect(-L, N);
-
-    float spec = 0.0;
-
-    if (diff > 0.0) {
-        spec = pow(max(dot(V, R), 0.0), 32.0);
-    }
-
-    vec3 specular = vec3(0.15) * spec;
-
-    outColor = vec4(
-        ambient + diffuse + specular,
-        u_alpha
-    );
-    }`;
-    function createShader(gl, type, source) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        throw new Error("Shader failed to compile: " + gl.getShaderInfoLog(shader));
-      }
-      return shader;
-    }
-
-    function createProgram(gl, vsSource, fsSource) {
-      const program = gl.createProgram();
-      gl.attachShader(program, createShader(gl, gl.VERTEX_SHADER, vsSource));
-      gl.attachShader(program, createShader(gl, gl.FRAGMENT_SHADER, fsSource));
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        throw new Error("Program failed to link: " + gl.getProgramInfoLog(program));
-      }
-      return program;
-    }
-
-    // Column-major mat4 helpers 
-    function translation(tx, ty, tz) { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, tx,ty,tz,1]); }
-    function rotationX(a) { const c=Math.cos(a),s=Math.sin(a); return new Float32Array([1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]); }
-    function rotationY(a) { const c=Math.cos(a),s=Math.sin(a); return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]); }
-
-    function perspective(fovy, aspect, near, far) {
-      const f = 1/Math.tan(fovy/2), nf = 1/(near-far);
-      return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
-    }
-
-    function multiply(a, b) {
-      const out = new Float32Array(16);
-      for (let c=0;c<4;c++) for (let r=0;r<4;r++){ let s=0; for(let k=0;k<4;k++) s+=a[k*4+r]*b[c*4+k]; out[c*4+r]=s; }
-      return out;
-    }
-
-    // Scale objects along the three axes.
-    function scaling(sx, sy, sz) {
-      return new Float32Array([
-        sx,0,0,0,
-        0,sy,0,0,
-        0,0,sz,0,
-        0,0,0,1
-      ]);
-    }
-
-    // Procedural sphere geometry 
-    function makeSphere(radius, latBands, longBands, color) {
-      const vertices = [];
-      const out = [];
-
-      // Generate vertices using spherical coordinates.
-      for (let lat = 0; lat <= latBands; lat++) {
-        const theta = lat * Math.PI / latBands;
-
-        for (let lon = 0; lon <= longBands; lon++) {
-          const phi = lon * 2 * Math.PI / longBands;
-
-          const x = radius * Math.sin(theta) * Math.cos(phi);
-          const y = radius * Math.cos(theta);
-          const z = radius * Math.sin(theta) * Math.sin(phi);
-
-          // Add subtle color variation across the sphere.
-          const shade = 0.85 + 0.15 *
-            Math.sin(theta * 12) * Math.cos(phi * 8);
-
-          vertices.push([
-            x, y, z,
-            color[0] * shade,
-            color[1] * shade,
-            color[2] * shade,
-
-            // Surface normal.
-            x / radius,
-            y / radius,
-            z / radius
-          ]);
+        // Stars do not receive planetary lighting.
+        // Stars and orbital paths do not receive lighting.
+        if (u_body == 11 || u_body == 12) {
+            outColor = vec4(v_color, u_alpha);
+            return;
         }
+
+        // Generate a soft glow around the sun.
+        if (u_body == 13) {
+
+        vec3 N = normalize(v_normal);
+
+        vec3 V = normalize(
+            u_cameraPosition - v_worldPosition
+        );
+
+        float glow = pow(
+            1.0 - abs(dot(N, V)),
+            2.0
+        );
+
+        outColor = vec4(
+            1.0, 0.55, 0.05,
+            glow * u_alpha
+        );
+
+        return;
+        }
+        // Generate the object's procedural surface color.
+        vec3 p = v_localPosition;
+
+        if (u_body != 10) {
+            p = normalize(p);
+        }
+
+        vec3 surfaceColor = planetSurface(p, v_color);
+
+        // The sun is self-illuminated.
+        if (u_body == 0) {
+            outColor = vec4(surfaceColor, 1.0);
+            return;
+        }
+
+        vec3 N = normalize(v_normal);
+
+        // Illuminate both sides of Saturn's rings.
+        if (u_body == 10 && !gl_FrontFacing) {
+            N = -N;
+        }
+
+        vec3 L = normalize(
+            u_lightPosition - v_worldPosition
+        );
+
+        vec3 V = normalize(
+            u_cameraPosition - v_worldPosition
+        );
+
+        vec3 ambient = 0.15 * surfaceColor;
+
+        float diff = max(dot(N, L), 0.0);
+        vec3 diffuse = diff * surfaceColor;
+
+        vec3 R = reflect(-L, N);
+
+        float spec = 0.0;
+
+        if (diff > 0.0) {
+            spec = pow(max(dot(V, R), 0.0), 32.0);
+        }
+
+        vec3 specular = vec3(0.15) * spec;
+
+        outColor = vec4(
+            ambient + diffuse + specular,
+            u_alpha
+        );
+    }`;
+      function createShader(gl, type, source) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+          throw new Error(
+            "Shader failed to compile: " + gl.getShaderInfoLog(shader),
+          );
+        }
+        return shader;
       }
 
-      // Connect neighboring vertices to form triangles.
-      for (let lat = 0; lat < latBands; lat++) {
-        for (let lon = 0; lon < longBands; lon++) {
-          const a = lat * (longBands + 1) + lon;
-          const b = a + longBands + 1;
-          const c = b + 1;
-          const d = a + 1;
+      function createProgram(gl, vsSource, fsSource) {
+        const program = gl.createProgram();
+        gl.attachShader(program, createShader(gl, gl.VERTEX_SHADER, vsSource));
+        gl.attachShader(
+          program,
+          createShader(gl, gl.FRAGMENT_SHADER, fsSource),
+        );
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+          throw new Error(
+            "Program failed to link: " + gl.getProgramInfoLog(program),
+          );
+        }
+        return program;
+      }
 
-          for (const i of [a, d, b, d, c, b]) {
-            out.push(...vertices[i]);
+      // Column-major mat4 helpers
+      function translation(tx, ty, tz) {
+        return new Float32Array([
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          tx,
+          ty,
+          tz,
+          1,
+        ]);
+      }
+      function rotationX(a) {
+        const c = Math.cos(a),
+          s = Math.sin(a);
+        return new Float32Array([
+          1,
+          0,
+          0,
+          0,
+          0,
+          c,
+          s,
+          0,
+          0,
+          -s,
+          c,
+          0,
+          0,
+          0,
+          0,
+          1,
+        ]);
+      }
+      function rotationY(a) {
+        const c = Math.cos(a),
+          s = Math.sin(a);
+        return new Float32Array([
+          c,
+          0,
+          -s,
+          0,
+          0,
+          1,
+          0,
+          0,
+          s,
+          0,
+          c,
+          0,
+          0,
+          0,
+          0,
+          1,
+        ]);
+      }
+
+      function perspective(fovy, aspect, near, far) {
+        const f = 1 / Math.tan(fovy / 2),
+          nf = 1 / (near - far);
+        return new Float32Array([
+          f / aspect,
+          0,
+          0,
+          0,
+          0,
+          f,
+          0,
+          0,
+          0,
+          0,
+          (far + near) * nf,
+          -1,
+          0,
+          0,
+          2 * far * near * nf,
+          0,
+        ]);
+      }
+
+      function multiply(a, b) {
+        const out = new Float32Array(16);
+        for (let c = 0; c < 4; c++)
+          for (let r = 0; r < 4; r++) {
+            let s = 0;
+            for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+            out[c * 4 + r] = s;
+          }
+        return out;
+      }
+
+      // Scale objects along the three axes.
+      function scaling(sx, sy, sz) {
+        return new Float32Array([
+          sx,
+          0,
+          0,
+          0,
+          0,
+          sy,
+          0,
+          0,
+          0,
+          0,
+          sz,
+          0,
+          0,
+          0,
+          0,
+          1,
+        ]);
+      }
+
+      // Procedural sphere geometry
+      function makeSphere(radius, latBands, longBands, color) {
+        const vertices = [];
+        const out = [];
+
+        // Generate vertices using spherical coordinates.
+        for (let lat = 0; lat <= latBands; lat++) {
+          const theta = (lat * Math.PI) / latBands;
+
+          for (let lon = 0; lon <= longBands; lon++) {
+            const phi = (lon * 2 * Math.PI) / longBands;
+
+            const x = radius * Math.sin(theta) * Math.cos(phi);
+            const y = radius * Math.cos(theta);
+            const z = radius * Math.sin(theta) * Math.sin(phi);
+
+            // Add subtle color variation across the sphere.
+            const shade =
+              0.85 + 0.15 * Math.sin(theta * 12) * Math.cos(phi * 8);
+
+            vertices.push([
+              x,
+              y,
+              z,
+              color[0] * shade,
+              color[1] * shade,
+              color[2] * shade,
+
+              // Surface normal.
+              x / radius,
+              y / radius,
+              z / radius,
+            ]);
           }
         }
-      }
 
-      return new Float32Array(out);
-    }
+        // Connect neighboring vertices to form triangles.
+        for (let lat = 0; lat < latBands; lat++) {
+          for (let lon = 0; lon < longBands; lon++) {
+            const a = lat * (longBands + 1) + lon;
+            const b = a + longBands + 1;
+            const c = b + 1;
+            const d = a + 1;
 
-    // Generate flat ring geometry for Saturn.
-    function makeRing(innerRadius, outerRadius, segments, color) {
-      const out = [];
-
-      for (let i = 0; i < segments; i++) {
-        const a = i * 2 * Math.PI / segments;
-        const b = (i + 1) * 2 * Math.PI / segments;
-
-        const p1 = [
-          innerRadius * Math.cos(a), 0,
-          innerRadius * Math.sin(a)
-        ];
-
-        const p2 = [
-          outerRadius * Math.cos(a), 0,
-          outerRadius * Math.sin(a)
-        ];
-
-        const p3 = [
-          outerRadius * Math.cos(b), 0,
-          outerRadius * Math.sin(b)
-        ];
-
-        const p4 = [
-          innerRadius * Math.cos(b), 0,
-          innerRadius * Math.sin(b)
-        ];
-
-        // Two triangles form each section of the ring.
-        for (const p of [p1, p2, p3, p1, p3, p4]) {
-          out.push(...p, ...color, 0, 1, 0);
+            for (const i of [a, d, b, d, c, b]) {
+              out.push(...vertices[i]);
+            }
+          }
         }
+
+        return new Float32Array(out);
       }
 
-      return new Float32Array(out);
-    }
+      // Generate flat ring geometry for Saturn.
+      function makeRing(innerRadius, outerRadius, segments, color) {
+        const out = [];
 
-    // Generate stars around the solar system.
-    function makeStars(count, radius) {
-    const out = [];
+        for (let i = 0; i < segments; i++) {
+          const a = (i * 2 * Math.PI) / segments;
+          const b = ((i + 1) * 2 * Math.PI) / segments;
 
-    for (let i = 0; i < count; i++) {
+          const p1 = [innerRadius * Math.cos(a), 0, innerRadius * Math.sin(a)];
 
-        const theta = Math.random() * 2 * Math.PI;
-        const y = Math.random() * 2 - 1;
+          const p2 = [outerRadius * Math.cos(a), 0, outerRadius * Math.sin(a)];
 
-        const r = Math.sqrt(1 - y * y);
+          const p3 = [outerRadius * Math.cos(b), 0, outerRadius * Math.sin(b)];
 
-        const x = radius * r * Math.cos(theta);
-        const z = radius * r * Math.sin(theta);
+          const p4 = [innerRadius * Math.cos(b), 0, innerRadius * Math.sin(b)];
 
-        const brightness = 0.3 + Math.random() * 0.7;
+          // Two triangles form each section of the ring.
+          for (const p of [p1, p2, p3, p1, p3, p4]) {
+            out.push(...p, ...color, 0, 1, 0);
+          }
+        }
 
-        out.push(
-        x, y * radius, z,
-
-        brightness,
-        brightness,
-        brightness,
-
-        0, 1, 0
-        );
-    }
-
-    return new Float32Array(out);
-    }
-
-    const program = createProgram(gl, vertexSource, fragmentSource);
-
-    const aPosition = gl.getAttribLocation(program, "a_position");
-    const aColor = gl.getAttribLocation(program, "a_color");
-    const uMVP = gl.getUniformLocation(program, "u_mvp");
-
-    // Additional shader attribute and uniform locations.
-    const aNormal = gl.getAttribLocation(program, "a_normal");
-    const uModel = gl.getUniformLocation(program, "u_model");
-    const uLightPosition = gl.getUniformLocation(program, "u_lightPosition");
-    const uCameraPosition = gl.getUniformLocation(program, "u_cameraPosition");
-    const uBody = gl.getUniformLocation(program, "u_body");
-    const uAlpha = gl.getUniformLocation(program, "u_alpha");
-
-    // Reusable mesh setup using the original buffer code.
-    function createMesh(data) {
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-
-    const F = Float32Array.BYTES_PER_ELEMENT;
-    const stride = 9 * F;
-
-    gl.enableVertexAttribArray(aPosition);
-    gl.vertexAttribPointer(
-        aPosition, 3, gl.FLOAT, false, stride, 0
-    );
-
-    gl.enableVertexAttribArray(aColor);
-    gl.vertexAttribPointer(
-        aColor, 3, gl.FLOAT, false, stride, 3 * F
-    );
-
-    gl.enableVertexAttribArray(aNormal);
-    gl.vertexAttribPointer(
-        aNormal, 3, gl.FLOAT, false, stride, 6 * F
-    );
-
-    gl.bindVertexArray(null);
-
-    return {
-        vao: vao,
-        count: data.length / 9
-    };
-    }
-
-    // Reusable function for drawing individual objects.
-    function drawMesh(
-    mesh, P, V, M,
-    body = 1,
-    alpha = 1.0,
-    mode = gl.TRIANGLES
-    ) {
-    const mvp = multiply(multiply(P, V), M);
-
-    gl.uniformMatrix4fv(uMVP, false, mvp);
-    gl.uniformMatrix4fv(uModel, false, M);
-
-    gl.uniform1i(uBody, body);
-    gl.uniform1f(uAlpha, alpha);
-
-    gl.bindVertexArray(mesh.vao);
-    gl.drawArrays(mode, 0, mesh.count);
-    }
-
-    // Create the sun using a unit sphere.
-    const sun = createMesh(
-      makeSphere(1, 40, 40, [1.0, 0.65, 0.10])
-    );
-
-    // Define planet sizes, distances, positions and colors.
-    const planets = [
-      {
-        name: "Mercury",
-        radius: 0.25,
-        distance: 2.2,
-        angle: 0.3,
-        color: [0.65, 0.62, 0.58]
-      },
-      {
-        name: "Venus",
-        radius: 0.42,
-        distance: 3.2,
-        angle: 1.0,
-        color: [0.95, 0.75, 0.35]
-      },
-      {
-        name: "Earth",
-        radius: 0.45,
-        distance: 4.5,
-        angle: 0.0,
-        color: [0.15, 0.45, 0.95]
-      },
-      {
-        name: "Mars",
-        radius: 0.32,
-        distance: 5.8,
-        angle: 2.4,
-        color: [0.85, 0.25, 0.12]
-      },
-      {
-        name: "Jupiter",
-        radius: 0.95,
-        distance: 7.5,
-        angle: 3.2,
-        color: [0.85, 0.62, 0.42]
-      },
-      {
-        name: "Saturn",
-        radius: 0.78,
-        distance: 10.0,
-        angle: 0.6,
-        color: [0.92, 0.82, 0.52]
-      },
-      {
-        name: "Uranus",
-        radius: 0.55,
-        distance: 12.5,
-        angle: 2.0,
-        color: [0.45, 0.85, 0.88]
-      },
-      {
-        name: "Neptune",
-        radius: 0.53,
-        distance: 15.0,
-        angle: 3.8,
-        color: [0.18, 0.35, 0.90]
+        return new Float32Array(out);
       }
-    ];
-    // Assign a unique shader ID to each planet.
-    for (let i = 0; i < planets.length; i++) {
-    planets[i].id = i + 1;
-    }
-    // Generate a mesh for each planet using the same function.
-    for (const planet of planets) {
-      planet.mesh = createMesh(
-        makeSphere(1, 40, 40, planet.color)
+
+      // Generate stars around the solar system.
+      function makeStars(count, radius) {
+        const out = [];
+
+        for (let i = 0; i < count; i++) {
+          const theta = Math.random() * 2 * Math.PI;
+          const y = Math.random() * 2 - 1;
+
+          const r = Math.sqrt(1 - y * y);
+
+          const x = radius * r * Math.cos(theta);
+          const z = radius * r * Math.sin(theta);
+
+          const brightness = 0.3 + Math.random() * 0.7;
+
+          out.push(
+            x,
+            y * radius,
+            z,
+
+            brightness,
+            brightness,
+            brightness,
+
+            0,
+            1,
+            0,
+          );
+        }
+
+        return new Float32Array(out);
+      }
+
+      // Generate a circular orbital path.
+      function makeOrbit(radius, segments, color) {
+        const out = [];
+
+        for (let i = 0; i < segments; i++) {
+          const angle = (i * 2 * Math.PI) / segments;
+
+          const x = radius * Math.cos(angle);
+          const z = radius * Math.sin(angle);
+
+          out.push(x, 0, z, ...color, 0, 1, 0);
+        }
+
+        return new Float32Array(out);
+      }
+
+      const program = createProgram(gl, vertexSource, fragmentSource);
+
+      const aPosition = gl.getAttribLocation(program, "a_position");
+      const aColor = gl.getAttribLocation(program, "a_color");
+      const uMVP = gl.getUniformLocation(program, "u_mvp");
+
+      // Additional shader attribute and uniform locations.
+      const aNormal = gl.getAttribLocation(program, "a_normal");
+      const uModel = gl.getUniformLocation(program, "u_model");
+      const uLightPosition = gl.getUniformLocation(program, "u_lightPosition");
+      const uCameraPosition = gl.getUniformLocation(
+        program,
+        "u_cameraPosition",
       );
-    }
+      const uBody = gl.getUniformLocation(program, "u_body");
+      const uAlpha = gl.getUniformLocation(program, "u_alpha");
 
-    // Create Earth's moon.
-    const moon = createMesh(
-      makeSphere(1, 30, 30, [0.70, 0.70, 0.70])
-    );
+      // Reusable mesh setup using the original buffer code.
+      function createMesh(data) {
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
 
-    // Create Saturn's rings.
-    const saturnRing = createMesh(
-      makeRing(1.05, 1.65, 100, [0.78, 0.68, 0.48])
-    );
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
 
-    const stars = createMesh(makeStars(2000, 100));
+        const F = Float32Array.BYTES_PER_ELEMENT;
+        const stride = 9 * F;
 
-    gl.enable(gl.DEPTH_TEST);
+        gl.enableVertexAttribArray(aPosition);
+        gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, stride, 0);
 
-    // Enable alpha blending.
-    gl.enable(gl.BLEND);
+        gl.enableVertexAttribArray(aColor);
+        gl.vertexAttribPointer(aColor, 3, gl.FLOAT, false, stride, 3 * F);
 
-    gl.blendFunc(
-    gl.SRC_ALPHA,
-    gl.ONE_MINUS_SRC_ALPHA
-    );
+        gl.enableVertexAttribArray(aNormal);
+        gl.vertexAttribPointer(aNormal, 3, gl.FLOAT, false, stride, 6 * F);
 
-    // Camera settings.
-    let cameraX = 0.65;
-    let cameraY = 0.0;
-    let cameraDistance = 34;
+        gl.bindVertexArray(null);
 
-    // Camera panning settings.
-    let cameraPanX = 0;
-    let cameraPanY = 0;
+        return {
+          vao: vao,
+          count: data.length / 9,
+        };
+      }
 
-    // Mouse interaction settings.
-    let dragging = false;
-    let lastMouseX = 0;
-    let lastMouseY = 0;
+      // Reusable function for drawing individual objects.
+      function drawMesh(
+        mesh,
+        P,
+        V,
+        M,
+        body = 1,
+        alpha = 1.0,
+        mode = gl.TRIANGLES,
+      ) {
+        const mvp = multiply(multiply(P, V), M);
 
-    // Start dragging.
-    canvas.addEventListener("pointerdown", (e) => {
-    dragging = true;
-    lastMouseX = e.clientX;
-    lastMouseY = e.clientY;
+        gl.uniformMatrix4fv(uMVP, false, mvp);
+        gl.uniformMatrix4fv(uModel, false, M);
 
-    canvas.setPointerCapture(e.pointerId);
-    });
+        gl.uniform1i(uBody, body);
+        gl.uniform1f(uAlpha, alpha);
 
-    // Rotate the camera while dragging.
-    canvas.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
+        gl.bindVertexArray(mesh.vao);
+        gl.drawArrays(mode, 0, mesh.count);
+      }
 
-    const dx = e.clientX - lastMouseX;
-    const dy = e.clientY - lastMouseY;
+      // Create the sun using a unit sphere.
+      const sun = createMesh(makeSphere(1, 40, 40, [1.0, 0.65, 0.1]));
 
-    cameraY += dx * 0.005;
-    cameraX += dy * 0.005;
+      // Create a transparent shell around the sun.
+      const sunGlow = createMesh(makeSphere(1, 40, 40, [1.0, 0.55, 0.05]));
 
-    // Limit vertical camera rotation.
-    cameraX = Math.max(
-        -Math.PI / 2,
-        Math.min(Math.PI / 2, cameraX)
-    );
+      // Define planet sizes, distances, positions and colors.
+      const planets = [
+        {
+          name: "Mercury",
+          radius: 0.25,
+          distance: 2.2,
+          angle: 0.3,
+          color: [0.65, 0.62, 0.58],
+        },
+        {
+          name: "Venus",
+          radius: 0.42,
+          distance: 3.2,
+          angle: 1.0,
+          color: [0.95, 0.75, 0.35],
+        },
+        {
+          name: "Earth",
+          radius: 0.45,
+          distance: 4.5,
+          angle: 0.0,
+          color: [0.15, 0.45, 0.95],
+        },
+        {
+          name: "Mars",
+          radius: 0.32,
+          distance: 5.8,
+          angle: 2.4,
+          color: [0.85, 0.25, 0.12],
+        },
+        {
+          name: "Jupiter",
+          radius: 0.95,
+          distance: 7.5,
+          angle: 3.2,
+          color: [0.85, 0.62, 0.42],
+        },
+        {
+          name: "Saturn",
+          radius: 0.78,
+          distance: 10.0,
+          angle: 0.6,
+          color: [0.92, 0.82, 0.52],
+        },
+        {
+          name: "Uranus",
+          radius: 0.55,
+          distance: 12.5,
+          angle: 2.0,
+          color: [0.45, 0.85, 0.88],
+        },
+        {
+          name: "Neptune",
+          radius: 0.53,
+          distance: 15.0,
+          angle: 3.8,
+          color: [0.18, 0.35, 0.9],
+        },
+      ];
+      // Assign a unique shader ID to each planet.
+      for (let i = 0; i < planets.length; i++) {
+        planets[i].id = i + 1;
+      }
+      // Orbital speeds in radians per second.
+      const orbitalSpeeds = [
+        0.8, // Mercury
+        0.55, // Venus
+        0.4, // Earth
+        0.32, // Mars
+        0.18, // Jupiter
+        0.12, // Saturn
+        0.08, // Uranus
+        0.05, // Neptune
+      ];
 
-    lastMouseX = e.clientX;
-    lastMouseY = e.clientY;
-    });
+      // Rotation speeds around each planet's own axis.
+      const rotationSpeeds = [
+        0.15, // Mercury
+        -0.1, // Venus
+        0.8, // Earth
+        0.75, // Mars
+        1.8, // Jupiter
+        1.6, // Saturn
+        -1.0, // Uranus
+        1.1, // Neptune
+      ];
 
-    // Stop dragging.
-    canvas.addEventListener("pointerup", () => {
-    dragging = false;
-    });
+      // Assign animation properties to each planet.
+      for (let i = 0; i < planets.length; i++) {
+        planets[i].orbitSpeed = orbitalSpeeds[i];
+        planets[i].rotationSpeed = rotationSpeeds[i];
+        planets[i].spin = 0;
+      }
+      // Generate a mesh for each planet using the same function.
+      for (const planet of planets) {
+        planet.mesh = createMesh(makeSphere(1, 40, 40, planet.color));
+      }
 
-    canvas.addEventListener("pointercancel", () => {
-    dragging = false;
-    });
+      // Create Earth's moon.
+      const moon = createMesh(makeSphere(1, 30, 30, [0.7, 0.7, 0.7]));
 
-    // Zoom using the mouse wheel.
-    canvas.addEventListener("wheel", (e) => {
-    e.preventDefault();
+      // Create Saturn's rings.
+      const saturnRing = createMesh(
+        makeRing(1.05, 1.65, 100, [0.78, 0.68, 0.48]),
+      );
 
-    cameraDistance *= Math.exp(e.deltaY * 0.001);
+      const stars = createMesh(makeStars(2000, 100));
 
-    // Limit the zoom distance.
-    cameraDistance = Math.max(
-        4, Math.min(80, cameraDistance)
-    );
-    }, { passive: false });
+      // Create an orbital path for each planet.
+      for (const planet of planets) {
+        planet.orbitMesh = createMesh(
+          makeOrbit(planet.distance, 180, [0.22, 0.25, 0.32]),
+        );
+      }
 
-    // Control the camera using the keyboard.
-    window.addEventListener("keydown", (e) => {
-    const key = e.key.toLowerCase();
+      // Create the moon's orbital path.
+      const moonOrbitMesh = createMesh(makeOrbit(0.85, 90, [0.25, 0.25, 0.3]));
 
-    switch (key) {
-        case "arrowleft":
-        cameraY -= 0.05;
-        break;
+      gl.enable(gl.DEPTH_TEST);
 
-        case "arrowright":
-        cameraY += 0.05;
-        break;
+      // Enable alpha blending.
+      gl.enable(gl.BLEND);
 
-        case "arrowup":
-        cameraX -= 0.05;
-        break;
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-        case "arrowdown":
-        cameraX += 0.05;
-        break;
+      // Simulation settings.
+      let paused = false;
+      let simulationSpeed = 1.0;
+      let lastTime = null;
 
-        case "w":
-        cameraPanY -= 0.3;
-        break;
+      let sunSpin = 0;
+      let moonAngle = 0;
+      let moonSpin = 0;
 
-        case "s":
-        cameraPanY += 0.3;
-        break;
+      let showOrbits = true;
+      // Camera settings.
+      let cameraX = 0.65;
+      let cameraY = 0.0;
+      let cameraDistance = 34;
 
-        case "a":
-        cameraPanX += 0.3;
-        break;
+      // Camera panning settings.
+      let cameraPanX = 0;
+      let cameraPanY = 0;
 
-        case "d":
-        cameraPanX -= 0.3;
-        break;
+      // Mouse interaction settings.
+      let dragging = false;
+      let lastMouseX = 0;
+      let lastMouseY = 0;
 
-        case "r":
-        // Restore the original camera settings.
+      // Start dragging.
+      canvas.addEventListener("pointerdown", (e) => {
+        dragging = true;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+
+        canvas.setPointerCapture(e.pointerId);
+      });
+
+      // Rotate the camera while dragging.
+      canvas.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+
+        const dx = e.clientX - lastMouseX;
+        const dy = e.clientY - lastMouseY;
+
+        cameraY += dx * 0.005;
+        cameraX += dy * 0.005;
+
+        // Limit vertical camera rotation.
+        cameraX = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, cameraX));
+
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+      });
+
+      // Stop dragging.
+      canvas.addEventListener("pointerup", () => {
+        dragging = false;
+      });
+
+      canvas.addEventListener("pointercancel", () => {
+        dragging = false;
+      });
+
+      // Zoom using the mouse wheel.
+      canvas.addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault();
+
+          cameraDistance *= Math.exp(e.deltaY * 0.001);
+
+          // Limit the zoom distance.
+          cameraDistance = Math.max(4, Math.min(80, cameraDistance));
+        },
+        { passive: false },
+      );
+
+      // Control the camera using the keyboard.
+      window.addEventListener("keydown", (e) => {
+        const key = e.key.toLowerCase();
+
+        switch (key) {
+          case "arrowleft":
+            cameraY -= 0.05;
+            break;
+
+          case "arrowright":
+            cameraY += 0.05;
+            break;
+
+          case "arrowup":
+            cameraX -= 0.05;
+            break;
+
+          case "arrowdown":
+            cameraX += 0.05;
+            break;
+
+          case "w":
+            cameraPanY -= 0.3;
+            break;
+
+          case "s":
+            cameraPanY += 0.3;
+            break;
+
+          case "a":
+            cameraPanX += 0.3;
+            break;
+
+          case "d":
+            cameraPanX -= 0.3;
+            break;
+
+          case "r":
+            resetCamera();
+            break;
+
+          case " ":
+            togglePause();
+            break;
+
+          case "o":
+            showOrbits = !showOrbits;
+            orbitToggle.checked = showOrbits;
+            break;
+
+          default:
+            return;
+        }
+
+        // Allow normal keyboard interaction with UI controls.
+        if (e.target.matches("input, button, select, textarea")) {
+          return;
+        }
+
+        cameraX = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, cameraX));
+
+        e.preventDefault();
+      });
+
+      const pauseButton = document.getElementById("pauseButton");
+      const resetButton = document.getElementById("resetButton");
+      const speedSlider = document.getElementById("speedSlider");
+      const speedValue = document.getElementById("speedValue");
+      const orbitToggle = document.getElementById("orbitToggle");
+
+      // Pause or resume the simulation.
+      function togglePause() {
+        paused = !paused;
+
+        pauseButton.textContent = paused ? "Resume" : "Pause";
+      }
+
+      // Reset the camera to its original position.
+      function resetCamera() {
         cameraX = 0.65;
         cameraY = 0;
         cameraDistance = 34;
         cameraPanX = 0;
         cameraPanY = 0;
-        break;
-
-        default:
-        return;
-    }
-
-    cameraX = Math.max(
-        -Math.PI / 2,
-        Math.min(Math.PI / 2, cameraX)
-    );
-
-    e.preventDefault();
-    });
-
-    function frame(t) {
-      const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
-      const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-
-      if (canvas.width !== w || canvas.height !== h) {
-        canvas.width = w;
-        canvas.height = h;
       }
 
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      pauseButton.addEventListener("click", togglePause);
 
-      const aspect = canvas.width / Math.max(canvas.height, 1);
+      resetButton.addEventListener("click", resetCamera);
 
-      const P = perspective(
-        65 * Math.PI / 180, aspect, 0.1, 1000
-      );
+      // Change simulation speed.
+      speedSlider.addEventListener("input", () => {
+        simulationSpeed = Number(speedSlider.value);
 
+        speedValue.textContent = simulationSpeed.toFixed(1) + "x";
+      });
 
-      // Adjust the viewing distance for narrow screens.
-      const distance = cameraDistance *
-      Math.max(1, 1 / Math.max(aspect, 0.01));
+      // Show or hide orbital paths.
+      orbitToggle.addEventListener("change", () => {
+        showOrbits = orbitToggle.checked;
+      });
 
-      // Construct the interactive view matrix.
-      const V = multiply(
-      translation(cameraPanX, cameraPanY, -distance),
-      multiply(
-          rotationX(cameraX),
-          rotationY(cameraY)
-      )
-      );
+      function frame(t) {
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(1, Math.round(canvas.clientWidth * dpr));
+        const h = Math.max(1, Math.round(canvas.clientHeight * dpr));
 
-      gl.useProgram(program);
+        // Calculate elapsed time in seconds.
+        const dt =
+          lastTime === null ? 0 : Math.min((t - lastTime) / 1000, 0.05);
 
-      // The sun is located at the center.
-      gl.uniform3f(uLightPosition, 0, 0, 0);
+        lastTime = t;
 
-      // Calculate the camera's world-space position.
-      const cameraWorldX =
-      -V[0] * V[12] - V[1] * V[13] - V[2] * V[14];
+        // Update animation only when the simulation is running.
+        if (!paused) {
+          const elapsed = dt * simulationSpeed;
+          sunSpin += elapsed * 0.2;
+          moonAngle += elapsed * 1.5;
+          moonSpin += elapsed * 1.5;
 
-      const cameraWorldY =
-      -V[4] * V[12] - V[5] * V[13] - V[6] * V[14];
-
-      const cameraWorldZ =
-      -V[8] * V[12] - V[9] * V[13] - V[10] * V[14];
-
-      gl.uniform3f(
-      uCameraPosition,
-      cameraWorldX,
-      cameraWorldY,
-      cameraWorldZ
-      );
-
-      gl.clearColor(0.01, 0.01, 0.03, 1.0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-
-      // Render the background stars.
-      const starView = multiply(
-      rotationX(cameraX),
-      rotationY(cameraY)
-      );
-
-      gl.depthMask(false);
-
-      drawMesh(
-      stars,
-      P,
-      starView,
-      translation(0, 0, 0),
-      11,
-      1.0,
-      gl.POINTS
-      );
-
-      gl.depthMask(true);
-
-      // Draw the rotating sun at the center.
-      const sunModel = multiply(
-        rotationY(t * 0.0002),
-        scaling(1.5, 1.5, 1.5)
-      );
-
-      drawMesh(sun, P, V, sunModel, 0);
-
-      let ringModel = null;
-
-      //  Draw all eight planets.
-      for (const planet of planets) {
-
-        // Position each planet at its assigned distance and angle.
-        const orbit = multiply(
-          rotationY(planet.angle),
-          translation(planet.distance, 0, 0)
-        );
-
-        // Scale each planet to its assigned radius.
-        const M = multiply(
-          orbit,
-          scaling(
-            planet.radius,
-            planet.radius,
-            planet.radius
-          )
-        );
-
-        drawMesh(planet.mesh, P, V, M, planet.id);
-
-        // Draw the moon relative to Earth's position.
-        if (planet.name === "Earth") {
-          const moonModel = multiply(
-            multiply(
-              orbit,
-              translation(0.85, 0, 0)
-            ),
-            scaling(0.13, 0.13, 0.13)
-          );
-
-          drawMesh(moon, P, V, moonModel, 9);
+          for (const planet of planets) {
+            planet.angle += elapsed * planet.orbitSpeed;
+            planet.spin += elapsed * planet.rotationSpeed;
+          }
+        }
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
         }
 
-        // Draw Saturn's rings relative to Saturn's position.
-        if (planet.name === "Saturn") {
-          ringModel = multiply(
-            orbit,
-            rotationX(0.35)
-          );
+        gl.viewport(0, 0, canvas.width, canvas.height);
+
+        const aspect = canvas.width / Math.max(canvas.height, 1);
+
+        const P = perspective((65 * Math.PI) / 180, aspect, 0.1, 1000);
+
+        // Adjust the viewing distance for narrow screens.
+        const distance =
+          cameraDistance * Math.max(1, 1 / Math.max(aspect, 0.01));
+
+        // Construct the interactive view matrix.
+        const V = multiply(
+          translation(cameraPanX, cameraPanY, -distance),
+          multiply(rotationX(cameraX), rotationY(cameraY)),
+        );
+
+        gl.useProgram(program);
+
+        // The sun is located at the center.
+        gl.uniform3f(uLightPosition, 0, 0, 0);
+
+        // Calculate the camera's world-space position.
+        const cameraWorldX = -V[0] * V[12] - V[1] * V[13] - V[2] * V[14];
+
+        const cameraWorldY = -V[4] * V[12] - V[5] * V[13] - V[6] * V[14];
+
+        const cameraWorldZ = -V[8] * V[12] - V[9] * V[13] - V[10] * V[14];
+
+        gl.uniform3f(uCameraPosition, cameraWorldX, cameraWorldY, cameraWorldZ);
+
+        gl.clearColor(0.01, 0.01, 0.03, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+        // Render the background stars.
+        const starView = multiply(rotationX(cameraX), rotationY(cameraY));
+
+        gl.depthMask(false);
+
+        drawMesh(stars, P, starView, translation(0, 0, 0), 11, 1.0, gl.POINTS);
+
+        gl.depthMask(true);
+
+        // Draw the planetary orbital paths.
+        if (showOrbits) {
+          for (const planet of planets) {
+            drawMesh(
+              planet.orbitMesh,
+              P,
+              V,
+              translation(0, 0, 0),
+              12,
+              1.0,
+              gl.LINE_LOOP,
+            );
+          }
         }
+
+        // Draw the rotating sun at the center.
+        const sunModel = multiply(rotationY(sunSpin), scaling(1.5, 1.5, 1.5));
+
+        drawMesh(sun, P, V, sunModel, 0);
+
+        let ringModel = null;
+
+        //  Draw all eight planets.
+        for (const planet of planets) {
+          // Position each planet at its assigned distance and angle.
+          const orbit = multiply(
+            rotationY(planet.angle),
+            translation(planet.distance, 0, 0),
+          );
+
+          // Cancel the orbital rotation before applying axial rotation.
+          const planetPosition = multiply(orbit, rotationY(-planet.angle));
+
+          // Rotate each planet around its own axis.
+          const M = multiply(
+            multiply(planetPosition, rotationY(planet.spin)),
+            scaling(planet.radius, planet.radius, planet.radius),
+          );
+
+          drawMesh(planet.mesh, P, V, M, planet.id);
+
+          // Animate the moon around Earth.
+          if (planet.name === "Earth") {
+            if (showOrbits) {
+              drawMesh(
+                moonOrbitMesh,
+                P,
+                V,
+                planetPosition,
+                12,
+                1.0,
+                gl.LINE_LOOP,
+              );
+            }
+            const moonOrbit = multiply(
+              rotationY(moonAngle),
+              translation(0.85, 0, 0),
+            );
+
+            const moonModel = multiply(
+              multiply(planetPosition, moonOrbit),
+              multiply(
+                rotationY(moonSpin - moonAngle),
+                scaling(0.13, 0.13, 0.13),
+              ),
+            );
+
+            drawMesh(moon, P, V, moonModel, 9);
+          }
+
+          // Draw Saturn's rings relative to Saturn's position.
+          if (planet.name === "Saturn") {
+            ringModel = multiply(planetPosition, rotationX(0.35));
+          }
+        }
+
+        // Draw transparent rings after all opaque objects.
+        if (ringModel !== null) {
+          gl.depthMask(false);
+
+          drawMesh(saturnRing, P, V, ringModel, 10, 0.65);
+
+          gl.depthMask(true);
+        }
+        // Render the sun's transparent glow.
+        const glowModel = scaling(1.8, 1.8, 1.8);
+
+        gl.depthMask(false);
+
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.FRONT);
+
+        drawMesh(sunGlow, P, V, glowModel, 13, 0.3);
+
+        gl.disable(gl.CULL_FACE);
+
+        gl.depthMask(true);
+        gl.bindVertexArray(null);
+
+        requestAnimationFrame(frame);
       }
-
-      // Draw transparent rings after all opaque objects.
-      if (ringModel !== null) {
-
-      gl.depthMask(false);
-
-      drawMesh(
-          saturnRing, P, V, ringModel, 10, 0.65
-      );
-
-      gl.depthMask(true);
-      }
-      gl.bindVertexArray(null);
 
       requestAnimationFrame(frame);
-    }
-
-    requestAnimationFrame(frame);
-  </script>
-</body>
+    </script>
+  </body>
 </html>
